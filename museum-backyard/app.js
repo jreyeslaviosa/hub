@@ -707,7 +707,7 @@ $('#catalogue').after(snapLabel);
 buildCatalogue(); refreshAll(); setView('perspective');
 if (!items().length && state.scenarios.length === 1 && !localStorage.getItem(STORE + '-seeded')) {
   // First visit: start Option A with the long PARALLELS wall so there is something to move.
-  localStorage.setItem(STORE + '-seeded', '1'); addItem('parallels'); Object.assign(items()[0], { u: 572, v: 400 }); selectedId = null; save(); buildItems();
+  localStorage.setItem(STORE + '-seeded', '1'); addItem('parallels'); Object.assign(items()[0], { u: 545, v: 255 }); selectedId = null; save(); buildItems();
 }
 
 const tmpV = new THREE.Vector3();
