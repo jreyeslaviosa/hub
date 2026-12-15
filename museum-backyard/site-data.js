@@ -16,9 +16,8 @@ export const context = [
   { name: 'MAD Arts · south hall', poly: [[26, 334], [310, 334], [310, 582], [26, 582]], height: 7.5 },
   { name: 'Green-roof annexe', rect: [367, 376, 90, 24, 0], height: 3.5 },
   { name: 'Orange-roof annexe', rect: [364, 420, 84, 24, 0], height: 3.5 },
-  { name: 'Dark shed', rect: [505, 180, 46, 34, 0], height: 2.6, yard: true },
   { name: 'Silver container', rect: [538, 229, 18, 52, 0], height: 2.6, yard: true },
-  { name: 'White van', rect: [497, 283, 40, 22, 0], height: 2.2, yard: true },
+  // The dark truck and white van were removed from the model and painted out of the image.
   { name: 'North shelters', rect: [522, 103, 28, 36, 0], height: 2.5, yard: true },
   { name: 'Small white structure', rect: [548, 145, 18, 16, 0], height: 2.4, yard: true },
   { name: 'West-edge kiosks', rect: [460, 212, 10, 36, 0], height: 2.0, yard: true },
