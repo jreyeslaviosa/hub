@@ -20,7 +20,8 @@ function freshState() {
     trees: structuredClone(defaultTrees),
     scenarios: [{ name: 'Option A', items: [], measures: [] }],
     active: 0,
-    southFacing: true
+    southFacing: true,
+    asc5x3: true
   };
 }
 let state = freshState();
@@ -40,6 +41,8 @@ try { const saved = migrate(JSON.parse(localStorage.getItem(STORE))); if (validS
 state.active = Math.min(Math.max(0, state.active), state.scenarios.length - 1);
 // Dec 2026: PARALLELS now defaults to facing south. Turn pieces saved with the old north-facing default once.
 if (!state.southFacing) { for (const sc of state.scenarios) for (const it of sc.items) if (it.type.startsWith('parallels') && it.rot === 180) it.rot = 0; state.southFacing = true; }
+// Dec 2026: Jaime chose the 5 × 3 m (tall) version, turned 180°. Apply once to saved layouts.
+if (!state.asc5x3) { for (const sc of state.scenarios) for (const it of sc.items) if (it.type === 'parallels') { it.params.version = 'tall'; it.params.bottom = parallelsBottom.tall; it.rot = (it.rot + 180) % 360; } state.asc5x3 = true; }
 const scenario = () => state.scenarios[state.active];
 const items = () => scenario().items;
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { message('Browser storage unavailable. Export your layout to keep it.'); } };
@@ -290,7 +293,7 @@ function addItem(type) {
   let [u, v] = b.reduce((a, p) => [a[0] + p[0] / b.length, a[1] + p[1] / b.length], [0, 0]);
   const t = controls.target; if (inside(t.x / S(), t.z / S(), b)) [u, v] = [t.x / S(), t.z / S()];
   const count = items().filter(i => i.type === type).length + 1;
-  const it = { id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, type, name: `${T.short} ${count}`, u, v, rot: 0, params: defaults(type) };
+  const it = { id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, type, name: `${T.short} ${count}`, u, v, rot: type === 'parallels' ? 180 : 0, params: defaults(type) };
   if (type === 'parallels' && $('#parallels-version')) { it.params.version = $('#parallels-version').value; it.params.bottom = parallelsBottom[it.params.version]; }
   items().push(it); selectedId = it.id; selectedTree = null; save(); buildItems(); buildTrees();
   message(`${it.name} added. Drag it to move; R rotates 15°.`);
@@ -316,6 +319,7 @@ function buildCatalogue() {
     const sel1 = pieces.find(i => i.id === selectedId);
     for (const it of sel1 ? [sel1] : pieces) setVersion(it, sel.value);
   };
+  sel.value = types.parallels.params.version.value;
   l.append(sel); el.querySelector('.group').after(l);
 }
 function syncVersionMenu() {
@@ -664,7 +668,7 @@ $('#export').onclick = () => {
 };
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = async e => {
-  try { const v = migrate(JSON.parse(await e.target.files[0].text())); if (!validState(v)) throw Error(); state = { scale: v.scale, boundary: v.boundary, trees: v.trees, scenarios: v.scenarios, active: Math.min(v.active, v.scenarios.length - 1), southFacing: true }; selectedId = selectedTree = null; save(); refreshAll(); message('Layout imported.'); }
+  try { const v = migrate(JSON.parse(await e.target.files[0].text())); if (!validState(v)) throw Error(); state = { scale: v.scale, boundary: v.boundary, trees: v.trees, scenarios: v.scenarios, active: Math.min(v.active, v.scenarios.length - 1), southFacing: true, asc5x3: true }; selectedId = selectedTree = null; save(); refreshAll(); message('Layout imported.'); }
   catch { message('Could not import: use a layout JSON exported from this planner.'); }
   e.target.value = '';
 };
@@ -703,7 +707,7 @@ $('#catalogue').after(snapLabel);
 buildCatalogue(); refreshAll(); setView('perspective');
 if (!items().length && state.scenarios.length === 1 && !localStorage.getItem(STORE + '-seeded')) {
   // First visit: start Option A with the long PARALLELS wall so there is something to move.
-  localStorage.setItem(STORE + '-seeded', '1'); addItem('parallels'); Object.assign(items()[0], { u: 568, v: 352 }); selectedId = null; save(); buildItems();
+  localStorage.setItem(STORE + '-seeded', '1'); addItem('parallels'); Object.assign(items()[0], { u: 545, v: 255 }); selectedId = null; save(); buildItems();
 }
 
 const tmpV = new THREE.Vector3();
