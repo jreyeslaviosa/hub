@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Museum backyard planner</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+  <div class="brand">MUSEUM BACKYARD PLANNER</div>
+  <div class="status"><i></i> MAD ARTS · LOCAL PLANNING MODEL</div>
+  <div class="header-actions"><button id="snapshot" class="ghost">Save view image</button><button id="export">Export layout ↗</button></div>
+</header>
+<main>
+<aside>
+  <div class="eyebrow">01 / SITE OVERVIEW</div>
+  <p class="intro">Satellite screenshot as the ground plane, with the backyard east of the building traced and its trees and structures modelled.</p>
+  <label class="units-control">Display units<select id="units"><option value="imperial">Feet / square feet</option><option value="metric">Metres / square metres</option></select></label>
+  <div class="metrics">
+    <div><strong id="yard-area">—</strong><small>Marked backyard area</small></div>
+    <div><strong id="yard-size">—</strong><small>Backyard extent · across × along</small></div>
+    <div><strong id="open-area">—</strong><small>Outside canopies and structures · estimate</small></div>
+  </div>
+
+  <div class="section">
+    <div class="eyebrow">CAMERA <span class="kbd">keys 1–6</span></div>
+    <div class="views" id="views">
+      <button data-view="perspective" class="active">Perspective</button>
+      <button data-view="top">Top</button>
+      <button data-view="front">Front</button>
+      <button data-view="back">Back</button>
+      <button data-view="left">Left</button>
+      <button data-view="right">Right</button>
+    </div>
+    <p class="hint">Front looks from the bottom street (image bottom) toward the top. Left looks from the building side, right from the east. Top and side views are orthographic, so on-screen sizes are to scale. Side views cut away whatever stands between the camera and the backyard.</p>
+  </div>
+
+  <div class="section">
+    <div class="eyebrow">LAYERS</div>
+    <label><input type="checkbox" id="layer-satellite" checked>Satellite image</label>
+    <label><input type="checkbox" id="layer-context" checked>Building and structures</label>
+    <label><input type="checkbox" id="layer-names">Structure names</label>
+    <label><input type="checkbox" id="layer-trees" checked>Trees</label>
+    <label><input type="checkbox" id="layer-canopy" checked>Canopy footprints</label>
+    <label><input type="checkbox" id="layer-boundary" checked>Backyard boundary</label>
+    <label><input type="checkbox" id="layer-grid" checked><span id="grid-description" class="inline">1 ft grid · 5 ft majors</span></label>
+    <label><input type="checkbox" id="layer-dims" checked>Dimensions and labels</label>
+    <label><input type="checkbox" id="layer-clearance" checked>Clearances for selection</label>
+  </div>
+
+  <div class="section">
+    <div class="eyebrow">02 / LAYOUT OPTIONS</div>
+    <p class="hint">Keep each possibility as its own option, then switch between them to compare.</p>
+    <label>Option<select id="scenario"></select></label>
+    <div class="row-buttons"><button id="scenario-new">＋ Duplicate</button><button id="scenario-rename">Rename</button><button id="scenario-delete">Delete</button></div>
+  </div>
+
+  <div class="section">
+    <div class="eyebrow">03 / ADD INSTALLATION</div>
+    <div id="catalogue" class="catalogue"></div>
+    <div id="placed"></div>
+  </div>
+
+  <div id="selection" class="section"></div>
+
+  <div class="section">
+    <div class="eyebrow">04 / MEASURE <span class="kbd">key M</span></div>
+    <button id="measure-toggle" class="wide">Measure distance</button>
+    <p class="hint">Click two points. Points snap to installation corners, boundary corners and tree centres; hold Alt to place freely, Shift to lock to an axis. In front, back, left and right views you measure heights and widths. Esc cancels.</p>
+    <div id="measures"></div>
+    <button id="measure-clear" class="small">Clear measurements</button>
+  </div>
+
+  <div class="section">
+    <div class="eyebrow">05 / SCALE CALIBRATION</div>
+    <p class="hint" id="scale-text"></p>
+    <label>Metres per image pixel<input type="number" id="scale" step="0.001" min="0.02" max="1"></label>
+    <p class="hint">Best: measure something you know on site (a wall, a fence run, the container), then enter its real length here.</p>
+    <label>Last measurement is really<input type="number" id="calibrate-length" step="0.1" min="0.1"><span id="calibrate-unit">ft</span></label>
+    <button id="calibrate" class="small">Rescale to match</button>
+    <button id="scale-reset" class="small">Reset estimate</button>
+    <p id="scale-status" class="hint" role="status"></p>
+  </div>
+
+  <div class="section">
+    <div class="eyebrow">06 / BOUNDARY AND TREES</div>
+    <button id="boundary-edit" class="small">Edit boundary corners</button>
+    <button id="boundary-reset" class="small">Reset boundary</button>
+    <div id="tree-sizes"></div>
+  </div>
+
+  <div class="section source">
+    <div class="eyebrow">NOTES</div>
+    <p>Backyard outline, trees and structures are traced from the satellite screenshot. Scale is estimated at 0.125 m per pixel from vehicles and a 20 ft container in the yard, so treat every dimension as ± a few percent until calibrated. Image orientation is assumed north-up and is not surveyed. Heights are estimates and editable.</p>
+    <button id="import">Import layout</button><input type="file" id="file" accept="application/json" hidden><button id="reset">Reset everything</button>
+  </div>
+</aside>
+<section id="viewport" aria-label="Interactive 3D model of the museum backyard">
+  <div class="viewport-top"><span class="pill" id="view-pill">PERSPECTIVE</span><span class="pill" id="unit-badge"></span></div>
+  <div id="labels"></div>
+  <div id="message" role="status">Click an installation to select · Drag it to move · Drag empty space to orbit</div>
+  <div class="legend"><span><i class="site-key"></i>Backyard boundary</span><span><i class="tree-key"></i>Canopy</span><span><i class="art-key"></i>Installation envelope</span><span><i class="measure-key"></i>Measurement</span></div>
+  <div class="compass" id="compass" title="Assumed north-up; not surveyed">N ↑</div>
+  <button id="fit" title="Reset camera">↗ Fit backyard</button>
+</section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
