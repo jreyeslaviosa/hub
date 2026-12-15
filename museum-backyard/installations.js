@@ -11,17 +11,16 @@ const parallels = {
 };
 
 export const types = {
-  'parallels-wide': {
-    label: 'PARALLELS · long wall', short: 'PARALLELS long', group: 'Artwork', color: '#8662b0',
-    note: '10 × 1.5 m mirror wall, 4 lasers. Envelope adds 0.6 m each side, 0.9 m behind, 0.8 m past the lasers.',
-    params: { throw: { label: 'Laser distance', value: 8.5, min: 2, max: 30, length: true }, bottom: { label: 'Wall bottom height', value: 2.5, min: 0, max: 10, length: true }, beams: { label: 'Show beams', value: true, bool: true } },
-    build: (p, ctx) => buildParallels(parallels.wide, p, ctx)
-  },
-  'parallels-tall': {
-    label: 'PARALLELS · tall wall', short: 'PARALLELS tall', group: 'Artwork', color: '#8662b0',
-    note: '3 × 5 m mirror wall, 4 lasers in two stacked pairs.',
-    params: { throw: { label: 'Laser distance', value: 8.5, min: 2, max: 30, length: true }, bottom: { label: 'Wall bottom height', value: 0.5, min: 0, max: 10, length: true }, beams: { label: 'Show beams', value: true, bool: true } },
-    build: (p, ctx) => buildParallels(parallels.tall, p, ctx)
+  parallels: {
+    label: 'PARALLELS', short: 'PARALLELS', group: 'Artwork', color: '#8662b0',
+    note: 'Switch between the two rider versions with Version. 4 lasers either way. Envelope adds 0.6 m each side, 0.9 m behind, 0.8 m past the lasers.',
+    params: {
+      version: { label: 'Version', value: 'wide', options: { wide: 'Long wall · 10 × 1.5 m', tall: 'Tall wall · 3 × 5 m' } },
+      throw: { label: 'Laser distance', value: 8.5, min: 2, max: 30, length: true },
+      bottom: { label: 'Wall bottom height', value: 2.5, min: 0, max: 10, length: true },
+      beams: { label: 'Show beams', value: true, bool: true }
+    },
+    build: (p, ctx) => buildParallels(parallels[p.version] || parallels.wide, p, ctx)
   },
   sculpture: {
     label: 'Fragmented-face sculpture', short: 'Sculpture', group: 'Artwork', color: '#c18b30',
@@ -60,6 +59,14 @@ export const types = {
     build: buildPerson
   }
 };
+
+// Default wall bottom per version, applied when the version is switched.
+export const parallelsBottom = { wide: 2.5, tall: 0.5 };
+// Layouts saved before the merge stored the two versions as separate types.
+export function migrateItem(it) {
+  if (it && (it.type === 'parallels-wide' || it.type === 'parallels-tall')) { it.params = { ...it.params, version: it.type === 'parallels-tall' ? 'tall' : 'wide' }; it.type = 'parallels'; it.name = String(it.name || '').replace(/^PARALLELS (long|tall)/, 'PARALLELS'); }
+  return it;
+}
 
 export function defaults(type) {
   return Object.fromEntries(Object.entries(types[type].params).map(([k, v]) => [k, v.value]));
