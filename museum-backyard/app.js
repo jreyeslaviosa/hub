@@ -4,7 +4,7 @@ import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { image, defaultScale, defaultBoundary, context, domes, defaultTrees, polygonArea, inside, rayToPolygon } from './site-data.js';
-import { types, defaults } from './installations.js';
+import { types, defaults, migrateItem, parallelsBottom } from './installations.js';
 
 const $ = s => document.querySelector(s);
 const host = $('#viewport'), labelsEl = $('#labels');
@@ -35,7 +35,8 @@ function validState(v) {
       && s.items.every(i => typeof i.id === 'string' && Object.hasOwn(types, i.type) && [i.u, i.v, i.rot].every(num) && i.params && typeof i.params === 'object'))
     && Number.isInteger(v.active);
 }
-try { const saved = JSON.parse(localStorage.getItem(STORE)); if (validState(saved)) state = saved; } catch { }
+const migrate = v => { v?.scenarios?.forEach?.(sc => sc?.items?.forEach?.(migrateItem)); return v; };
+try { const saved = migrate(JSON.parse(localStorage.getItem(STORE))); if (validState(saved)) state = saved; } catch { }
 state.active = Math.min(Math.max(0, state.active), state.scenarios.length - 1);
 // Dec 2026: PARALLELS now defaults to facing south. Turn pieces saved with the old north-facing default once.
 if (!state.southFacing) { for (const sc of state.scenarios) for (const it of sc.items) if (it.type.startsWith('parallels') && it.rot === 180) it.rot = 0; state.southFacing = true; }
@@ -240,7 +241,7 @@ function buildItems() {
     itemObjects.set(it.id, { root, rect: built.rect, height: built.height });
     const [lx, lz] = toWorld(it, (x0 + x1) / 2, (z0 + z1) / 2);
     const [dx, dz] = toWorld(it, (x0 + x1) / 2, z1 + 1.1);
-    label(it.name, [lx, built.height + .6, lz], 'item-label' + (sel ? ' sel' : ''), 'items').owner = it.id;
+    label(versionText(it) ? `${it.name} · ${versionText(it)}` : it.name, [lx, built.height + .6, lz], 'item-label' + (sel ? ' sel' : ''), 'items').owner = it.id;
     label(`${lengthText(w)} × ${lengthText(d)}`, [dx, .2, dz], 'item-label' + (sel ? ' sel' : ''), 'items').owner = it.id;
   }
   buildClearances(); updatePlaced(); inspect(); updateScenarios();
@@ -304,12 +305,13 @@ function buildCatalogue() {
     i.style.background = T.color; b.append(i, '＋ ' + T.label); btn.append(b); btn.title = T.note; btn.onclick = () => addItem(key); el.append(btn);
   }
 }
+const versionText = it => it.type === 'parallels' ? types.parallels.params.version.options[it.params.version].split(' · ')[0] : '';
 function updatePlaced() {
   const el = $('#placed'); el.replaceChildren();
   if (!items().length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Nothing placed in this option yet.'; el.append(p); return; }
   for (const it of items()) {
     const b = document.createElement('button'); b.className = 'tree-row' + (it.id === selectedId ? ' active' : '');
-    const w = warnings(it).length; b.textContent = `${it.name} · ${types[it.type].label}${w ? '  ⚠' : ''}`;
+    const w = warnings(it).length; b.textContent = `${it.name} · ${versionText(it) || types[it.type].label}${w ? '  ⚠' : ''}`;
     b.onclick = () => select(it.id, true); el.append(b);
   }
 }
@@ -335,6 +337,17 @@ function inspect() {
   field(el, 'Rotation (° clockwise)', it.rot, v => { if (Number.isFinite(v)) { it.rot = ((v % 360) + 360) % 360; save(); buildItems(); } }, { step: 5 });
   for (const [k, P] of Object.entries(T.params)) {
     if (P.bool) { field(el, P.label, it.params[k], v => { it.params[k] = v; save(); buildItems(); }, { type: 'checkbox' }); continue; }
+    if (P.options) {
+      // Version switch as a segmented control so the two options are one click apart.
+      const l = document.createElement('div'); l.className = 'eyebrow'; l.textContent = P.label.toUpperCase(); el.append(l);
+      const seg = document.createElement('div'); seg.className = 'views version';
+      for (const [value, text] of Object.entries(P.options)) {
+        const b = document.createElement('button'); b.textContent = text; b.classList.toggle('active', it.params[k] === value);
+        b.onclick = () => { if (it.params[k] === value) return; it.params[k] = value; if (it.type === 'parallels') it.params.bottom = parallelsBottom[value]; save(); buildItems(); message(`${it.name} switched to ${text}.`); };
+        seg.append(b);
+      }
+      el.append(seg); continue;
+    }
     field(el, `${P.label} (${P.length ? unit() : ''})`, (it.params[k] * (P.length ? f : 1)).toFixed(2), (v, inp) => {
       const m = v / (P.length ? f : 1);
       if (!Number.isFinite(m) || m < P.min || m > P.max) { inp.value = (it.params[k] * (P.length ? f : 1)).toFixed(2); message(`${P.label} must be between ${lengthText(P.min)} and ${lengthText(P.max)}.`); return; }
@@ -344,7 +357,7 @@ function inspect() {
   if (it.type === 'block') field(el, 'Colour', colorOf(it), v => { it.color = v; save(); buildItems(); }, { type: 'color' });
   const o = itemObjects.get(it.id), [x0, x1, z0, z1] = o.rect;
   const sum = document.createElement('div'); sum.className = 'art-summary';
-  sum.textContent = `Footprint ${lengthText(x1 - x0)} × ${lengthText(z1 - z0)} (${areaText((x1 - x0) * (z1 - z0))}) · ${lengthText(o.height)} high · ${it.type.startsWith('parallels') ? `mirror wall faces ${facing(it)}, lasers stand on that side` : `faces ${facing(it)}`}. ${T.note}`;
+  sum.textContent = `Footprint ${lengthText(x1 - x0)} × ${lengthText(z1 - z0)} (${areaText((x1 - x0) * (z1 - z0))}) · ${lengthText(o.height)} high · ${it.type === 'parallels' ? `${types.parallels.params.version.options[it.params.version]} · mirror wall faces ${facing(it)}, lasers stand on that side` : `faces ${facing(it)}`}. ${T.note}`;
   el.append(sum);
   const warn = warnings(it);
   const w = document.createElement('p'); w.className = warn.length ? 'warning' : 'ok'; w.textContent = warn.length ? '⚠ ' + warn.join(' ') : 'Clear of the boundary, trees, structures and other pieces.'; el.append(w);
@@ -531,10 +544,10 @@ function setView(name, keepTarget = false) {
   perspControls.enabled = name === 'perspective'; orthoControls.enabled = name !== 'perspective';
   if (name === 'perspective') {
     camera = persp; controls = perspControls;
-    if (!keepTarget) { controls.target.set(cx, 0, cz); persp.position.set(cx - w * 1.1, Math.max(w, d) * .95, cz + d * 1.05); }
+    if (!keepTarget) fitPerspective();
   } else {
     camera = ortho; controls = orthoControls; ortho.zoom = 1;
-    orthoFit = { top: { H: w * 1.25, V: d * 1.12 }, front: { H: w * 1.5, V: 16 }, back: { H: w * 1.5, V: 16 }, left: { H: d * 1.15, V: 16 }, right: { H: d * 1.15, V: 16 } }[name];
+    orthoFit = { top: { H: w * 1.15, V: d * 1.06 }, front: { H: w * 1.5, V: 16 }, back: { H: w * 1.5, V: 16 }, left: { H: d * 1.15, V: 16 }, right: { H: d * 1.15, V: 16 } }[name];
     resize();
     // Elevations: put the ground line a little above the bottom edge of the view.
     const fh = ortho.top - ortho.bottom, y = name === 'top' ? 0 : fh / 2 - fh * .25;
@@ -559,11 +572,23 @@ function applySection() {
     o.visible = !inFront(c.x, c.z);
   }
 }
+// Frame the backyard from the open building side (west), looking east, so the long
+// north–south axis runs across the screen. Distance fits both screen axes.
+function fitPerspective() {
+  resize();
+  const { cx, cz, w, d } = siteBox(), aspect = Math.max(host.clientWidth / Math.max(host.clientHeight, 1), .3);
+  const vHalf = THREE.MathUtils.degToRad(persp.fov / 2), hHalf = Math.atan(Math.tan(vHalf) * aspect);
+  const elev = THREE.MathUtils.degToRad(48);
+  // Seen from the west the yard's depth (w) is foreshortened by sin(elevation).
+  const dist = Math.max((d / 2 * 1.1) / Math.tan(hHalf), (w * Math.sin(elev) / 2 + w * .25 + 6) / Math.tan(vHalf)) * 1.08;
+  const dir = new THREE.Vector3(-Math.cos(elev) * .94, Math.sin(elev), Math.cos(elev) * .34).normalize();
+  controls.target.set(cx + 1, 1.5, cz); persp.position.copy(controls.target).addScaledVector(dir, dist); controls.update();
+}
 function focusItem(it) {
   setView('perspective', true);
   const o = itemObjects.get(it.id), x = it.u * S(), z = it.v * S(), r = Math.max(o.rect[1] - o.rect[0], o.rect[3] - o.rect[2], o.height);
   // Approach from the building side, where the yard is open, slightly from the south.
-  controls.target.set(x, o.height / 3, z); persp.position.set(x - r * 1.5, o.height + r * 1.2, z + r * .9); controls.update();
+  controls.target.set(x, o.height / 3, z); persp.position.set(x - r * 2.3, o.height + r * 1.8, z + r * 1.4); controls.update();
 }
 let orthoFit = { H: 80, V: 60 };
 function resize() {
@@ -619,7 +644,7 @@ $('#export').onclick = () => {
 };
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = async e => {
-  try { const v = JSON.parse(await e.target.files[0].text()); if (!validState(v)) throw Error(); state = { scale: v.scale, boundary: v.boundary, trees: v.trees, scenarios: v.scenarios, active: Math.min(v.active, v.scenarios.length - 1), southFacing: true }; selectedId = selectedTree = null; save(); refreshAll(); message('Layout imported.'); }
+  try { const v = migrate(JSON.parse(await e.target.files[0].text())); if (!validState(v)) throw Error(); state = { scale: v.scale, boundary: v.boundary, trees: v.trees, scenarios: v.scenarios, active: Math.min(v.active, v.scenarios.length - 1), southFacing: true }; selectedId = selectedTree = null; save(); refreshAll(); message('Layout imported.'); }
   catch { message('Could not import: use a layout JSON exported from this planner.'); }
   e.target.value = '';
 };
@@ -658,7 +683,7 @@ $('#catalogue').after(snapLabel);
 buildCatalogue(); refreshAll(); setView('perspective');
 if (!items().length && state.scenarios.length === 1 && !localStorage.getItem(STORE + '-seeded')) {
   // First visit: start Option A with the long PARALLELS wall so there is something to move.
-  localStorage.setItem(STORE + '-seeded', '1'); addItem('parallels-wide'); Object.assign(items()[0], { u: 568, v: 352 }); selectedId = null; save(); buildItems();
+  localStorage.setItem(STORE + '-seeded', '1'); addItem('parallels'); Object.assign(items()[0], { u: 568, v: 352 }); selectedId = null; save(); buildItems();
 }
 
 const tmpV = new THREE.Vector3();
