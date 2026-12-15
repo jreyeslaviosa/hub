@@ -15,9 +15,9 @@ export const types = {
     label: 'PARALLELS', short: 'PARALLELS', group: 'Artwork', color: '#8662b0',
     note: 'Switch between the two rider versions with Version. 4 lasers either way. Envelope adds 0.6 m each side, 0.9 m behind, 0.8 m past the lasers.',
     params: {
-      version: { label: 'Version', value: 'wide', options: { wide: 'Long wall · 10 × 1.5 m', tall: 'Tall wall · 3 × 5 m' } },
+      version: { label: 'Version', value: 'tall', options: { tall: 'Tall wall · 3 m wide × 5 m high', wide: 'Long wall · 10 m wide × 1.5 m high' } },
       throw: { label: 'Laser distance', value: 8.5, min: 2, max: 30, length: true },
-      bottom: { label: 'Wall bottom height', value: 2.5, min: 0, max: 10, length: true },
+      bottom: { label: 'Wall bottom height', value: 0.5, min: 0, max: 10, length: true },
       beams: { label: 'Show beams', value: true, bool: true }
     },
     build: (p, ctx) => buildParallels(parallels[p.version] || parallels.wide, p, ctx)
