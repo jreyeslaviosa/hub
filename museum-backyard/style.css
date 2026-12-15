@@ -35,5 +35,5 @@ label .inline{margin-left:0;font-size:11px;color:inherit}
 
 #message,.legend{background:#f5f6eee6;padding:5px 9px;border-radius:4px}
 canvas:focus{outline:none}
-.views.version{grid-template-columns:1fr 1fr}.views.version button{font-size:10px}
 .art-summary{background:#e8e3ef;padding:12px;border-radius:5px;font-size:11px;line-height:1.7;margin:12px 0;color:#5f4878}
+.catalogue .version-menu{grid-column:1/-1;margin:2px 0 4px;font-size:11px;font-weight:600}.catalogue .version-menu select{max-width:190px;font-size:11px}

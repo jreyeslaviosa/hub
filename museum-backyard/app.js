@@ -244,7 +244,7 @@ function buildItems() {
     label(versionText(it) ? `${it.name} · ${versionText(it)}` : it.name, [lx, built.height + .6, lz], 'item-label' + (sel ? ' sel' : ''), 'items').owner = it.id;
     label(`${lengthText(w)} × ${lengthText(d)}`, [dx, .2, dz], 'item-label' + (sel ? ' sel' : ''), 'items').owner = it.id;
   }
-  buildClearances(); updatePlaced(); inspect(); updateScenarios();
+  buildClearances(); updatePlaced(); inspect(); updateScenarios(); syncVersionMenu();
 }
 function warnings(it) {
   const out = [], fp = footprintOf(it), b = boundaryM();
@@ -291,6 +291,7 @@ function addItem(type) {
   const t = controls.target; if (inside(t.x / S(), t.z / S(), b)) [u, v] = [t.x / S(), t.z / S()];
   const count = items().filter(i => i.type === type).length + 1;
   const it = { id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, type, name: `${T.short} ${count}`, u, v, rot: 0, params: defaults(type) };
+  if (type === 'parallels' && $('#parallels-version')) { it.params.version = $('#parallels-version').value; it.params.bottom = parallelsBottom[it.params.version]; }
   items().push(it); selectedId = it.id; selectedTree = null; save(); buildItems(); buildTrees();
   message(`${it.name} added. Drag it to move; R rotates 15°.`);
 }
@@ -304,6 +305,28 @@ function buildCatalogue() {
     const btn = document.createElement('button'), b = document.createElement('b'), i = document.createElement('i');
     i.style.background = T.color; b.append(i, '＋ ' + T.label); btn.append(b); btn.title = T.note; btn.onclick = () => addItem(key); el.append(btn);
   }
+  // Always-visible PARALLELS version menu, as in the ASC planner.
+  const l = document.createElement('label'); l.className = 'version-menu'; l.textContent = 'PARALLELS version';
+  const sel = document.createElement('select'); sel.id = 'parallels-version';
+  for (const [value, text] of Object.entries(types.parallels.params.version.options)) sel.append(new Option(text, value));
+  sel.onchange = () => {
+    const pieces = items().filter(i => i.type === 'parallels');
+    if (!pieces.length) { addItem('parallels'); setVersion(items().at(-1), sel.value); return; }
+    // Applies to the selected PARALLELS, or to every PARALLELS in this option.
+    const sel1 = pieces.find(i => i.id === selectedId);
+    for (const it of sel1 ? [sel1] : pieces) setVersion(it, sel.value);
+  };
+  l.append(sel); el.querySelector('.group').after(l);
+}
+function syncVersionMenu() {
+  const m = $('#parallels-version'); if (!m) return;
+  const pieces = items().filter(i => i.type === 'parallels'), it = pieces.find(i => i.id === selectedId) || pieces[0];
+  m.value = it ? it.params.version : m.value;
+}
+function setVersion(it, value) {
+  if (it.params.version === value) return;
+  it.params.version = value; it.params.bottom = parallelsBottom[value]; save(); buildItems();
+  message(`${it.name} switched to ${types.parallels.params.version.options[value]}.`);
 }
 const versionText = it => it.type === 'parallels' ? types.parallels.params.version.options[it.params.version].split(' · ')[0] : '';
 function updatePlaced() {
@@ -338,15 +361,12 @@ function inspect() {
   for (const [k, P] of Object.entries(T.params)) {
     if (P.bool) { field(el, P.label, it.params[k], v => { it.params[k] = v; save(); buildItems(); }, { type: 'checkbox' }); continue; }
     if (P.options) {
-      // Version switch as a segmented control so the two options are one click apart.
-      const l = document.createElement('div'); l.className = 'eyebrow'; l.textContent = P.label.toUpperCase(); el.append(l);
-      const seg = document.createElement('div'); seg.className = 'views version';
-      for (const [value, text] of Object.entries(P.options)) {
-        const b = document.createElement('button'); b.textContent = text; b.classList.toggle('active', it.params[k] === value);
-        b.onclick = () => { if (it.params[k] === value) return; it.params[k] = value; if (it.type === 'parallels') it.params.bottom = parallelsBottom[value]; save(); buildItems(); message(`${it.name} switched to ${text}.`); };
-        seg.append(b);
-      }
-      el.append(seg); continue;
+      const l = document.createElement('label'); l.textContent = P.label;
+      const sel = document.createElement('select');
+      for (const [value, text] of Object.entries(P.options)) sel.append(new Option(text, value));
+      sel.value = it.params[k];
+      sel.onchange = () => setVersion(it, sel.value);
+      l.append(sel); el.append(l); continue;
     }
     field(el, `${P.label} (${P.length ? unit() : ''})`, (it.params[k] * (P.length ? f : 1)).toFixed(2), (v, inp) => {
       const m = v / (P.length ? f : 1);
