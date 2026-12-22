@@ -39,7 +39,8 @@ function validState(v) {
       && s.items.every(i => typeof i.id === 'string' && Object.hasOwn(types, i.type) && [i.u, i.v, i.rot].every(num) && i.params && typeof i.params === 'object'))
     && Number.isInteger(v.active);
 }
-const migrate = v => { v?.scenarios?.forEach?.(sc => sc?.items?.forEach?.(migrateItem)); return v; };
+// PARALLELS is not going in the backyard (Jaime, Dec 2026): drop it from any saved or imported layout.
+const migrate = v => { v?.scenarios?.forEach?.(sc => { if (!Array.isArray(sc?.items)) return; sc.items.forEach(migrateItem); sc.items = sc.items.filter(it => !String(it?.type).startsWith('parallels')); }); return v; };
 try { const saved = migrate(JSON.parse(localStorage.getItem(STORE))); if (validState(saved)) state = saved; } catch { }
 state.active = Math.min(Math.max(0, state.active), state.scenarios.length - 1);
 // Dec 2026: PARALLELS now defaults to facing south. Turn pieces saved with the old north-facing default once.
@@ -315,23 +316,11 @@ function buildCatalogue() {
   const el = $('#catalogue'); el.replaceChildren();
   let last = '';
   for (const [key, T] of Object.entries(types)) {
+    if (key.startsWith('parallels')) continue; // not offered in the backyard
     if (T.group !== last) { const g = document.createElement('div'); g.className = 'group'; g.textContent = T.group.toUpperCase(); el.append(g); last = T.group; }
     const btn = document.createElement('button'), b = document.createElement('b'), i = document.createElement('i');
     i.style.background = T.color; b.append(i, '＋ ' + T.label); btn.append(b); btn.title = T.note; btn.onclick = () => addItem(key); el.append(btn);
   }
-  // Always-visible PARALLELS version menu, as in the ASC planner.
-  const l = document.createElement('label'); l.className = 'version-menu'; l.textContent = 'PARALLELS version';
-  const sel = document.createElement('select'); sel.id = 'parallels-version';
-  for (const [value, text] of Object.entries(types.parallels.params.version.options)) sel.append(new Option(text, value));
-  sel.onchange = () => {
-    const pieces = items().filter(i => i.type === 'parallels');
-    if (!pieces.length) { addItem('parallels'); setVersion(items().at(-1), sel.value); return; }
-    // Applies to the selected PARALLELS, or to every PARALLELS in this option.
-    const sel1 = pieces.find(i => i.id === selectedId);
-    for (const it of sel1 ? [sel1] : pieces) setVersion(it, sel.value);
-  };
-  sel.value = types.parallels.params.version.value;
-  l.append(sel); el.querySelector('.group').after(l);
 }
 function syncVersionMenu() {
   const m = $('#parallels-version'); if (!m) return;
@@ -717,7 +706,7 @@ const snapLabel = document.createElement('label'); snapLabel.innerHTML = '<input
 $('#catalogue').after(snapLabel);
 buildCatalogue(); refreshAll(); setView('perspective');
 if (!items().length && state.scenarios.length === 1 && !store.get(STORE + '-seeded')) {
-  // First visit: start Option A with the long PARALLELS wall so there is something to move.
+  // First visit: start Option A with Cloud Memory so there is something to move.
   store.set(STORE + '-seeded', '1'); addItem('cloud-memory'); Object.assign(items()[0], { u: 521, v: 258, name: 'Cloud Memory' }); selectedId = null; save(); buildItems();
 }
 
