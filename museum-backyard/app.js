@@ -21,11 +21,14 @@ function freshState() {
     scenarios: [{ name: 'Option A', items: [], measures: [] }],
     active: 0,
     southFacing: true,
-    asc5x3: true
+    asc5x3: true,
+    cloudMemory: true
   };
 }
 let state = freshState();
-let units = localStorage.getItem('site-display-units') || 'imperial';
+// Storage can be missing or throw (private modes, sandboxed frames): never let that stop the page.
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
+let units = store.get('site-display-units') || 'imperial';
 let selectedId = null, selectedTree = null, measuring = false, editingBoundary = false, pending = null, view = 'perspective';
 
 function validState(v) {
@@ -36,13 +39,16 @@ function validState(v) {
       && s.items.every(i => typeof i.id === 'string' && Object.hasOwn(types, i.type) && [i.u, i.v, i.rot].every(num) && i.params && typeof i.params === 'object'))
     && Number.isInteger(v.active);
 }
-const migrate = v => { v?.scenarios?.forEach?.(sc => sc?.items?.forEach?.(migrateItem)); return v; };
+// PARALLELS is not going in the backyard (Jaime, Dec 2026): drop it from any saved or imported layout.
+const migrate = v => { v?.scenarios?.forEach?.(sc => { if (!Array.isArray(sc?.items)) return; sc.items.forEach(migrateItem); sc.items = sc.items.filter(it => !String(it?.type).startsWith('parallels')); }); return v; };
 try { const saved = migrate(JSON.parse(localStorage.getItem(STORE))); if (validState(saved)) state = saved; } catch { }
 state.active = Math.min(Math.max(0, state.active), state.scenarios.length - 1);
 // Dec 2026: PARALLELS now defaults to facing south. Turn pieces saved with the old north-facing default once.
 if (!state.southFacing) { for (const sc of state.scenarios) for (const it of sc.items) if (it.type.startsWith('parallels') && it.rot === 180) it.rot = 0; state.southFacing = true; }
 // Dec 2026: Jaime chose the 5 × 3 m (tall) version, turned 180°. Apply once to saved layouts.
 if (!state.asc5x3) { for (const sc of state.scenarios) for (const it of sc.items) if (it.type === 'parallels') { it.params.version = 'tall'; it.params.bottom = parallelsBottom.tall; it.rot = (it.rot + 180) % 360; } state.asc5x3 = true; }
+// Dec 2026: PARALLELS is not going in the backyard; Cloud Memory takes the north half. Apply once.
+if (!state.cloudMemory) { for (const sc of state.scenarios) { sc.items = sc.items.filter(it => it.type !== 'parallels'); if (!sc.items.some(it => it.type === 'cloud-memory')) sc.items.push({ id: 'cloud-memory-1', type: 'cloud-memory', name: 'Cloud Memory', u: 521, v: 258, rot: 0, params: defaults('cloud-memory') }); } state.cloudMemory = true; }
 const scenario = () => state.scenarios[state.active];
 const items = () => scenario().items;
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { message('Browser storage unavailable. Export your layout to keep it.'); } };
@@ -241,7 +247,7 @@ function buildItems() {
     line([[-aw, .1, az], [0, .1, az + aw], [aw, .1, az]], sel ? '#b77613' : colorOf(it), root);
     root.traverse(n => { n.userData.item = it.id; });
     groups.items.add(root);
-    itemObjects.set(it.id, { root, rect: built.rect, height: built.height });
+    itemObjects.set(it.id, { root, rect: built.rect, parts: built.parts, height: built.height });
     const [lx, lz] = toWorld(it, (x0 + x1) / 2, (z0 + z1) / 2);
     const [dx, dz] = toWorld(it, (x0 + x1) / 2, z1 + 1.1);
     label(versionText(it) ? `${it.name} · ${versionText(it)}` : it.name, [lx, built.height + .6, lz], 'item-label' + (sel ? ' sel' : ''), 'items').owner = it.id;
@@ -254,12 +260,18 @@ function warnings(it) {
   let outside = false;
   for (let i = 0; i < 4 && !outside; i++) for (let j = 0; j <= 40; j++) { const p = fp[i], q = fp[(i + 1) % 4]; if (!inside(p[0] + (q[0] - p[0]) * j / 40, p[1] + (q[1] - p[1]) * j / 40, b)) { outside = true; break; } }
   if (outside) out.push('Footprint extends outside the marked backyard.');
-  const hitsCircle = ([cx, cz, r]) => { const a = it.rot * Math.PI / 180, dx = cx - it.u * S(), dz = cz - it.v * S(); const lx = dx * Math.cos(a) - dz * Math.sin(a), lz = dx * Math.sin(a) + dz * Math.cos(a); const [x0, x1, z0, z1] = itemObjects.get(it.id).rect; return Math.hypot(Math.max(x0 - lx, 0, lx - x1), Math.max(z0 - lz, 0, lz - z1)) < r; };
+  // Ground parts (e.g. Cloud Memory's totem bases and cabin) decide ground clashes; the whole
+  // footprint, which includes anything overhead, decides tree-canopy clashes.
+  const o = itemObjects.get(it.id), parts = o.parts || [o.rect];
+  const rectHits = (r4, [cx, cz, r]) => { const a = it.rot * Math.PI / 180, dx = cx - it.u * S(), dz = cz - it.v * S(); const lx = dx * Math.cos(a) - dz * Math.sin(a), lz = dx * Math.sin(a) + dz * Math.cos(a); const [x0, x1, z0, z1] = r4; return Math.hypot(Math.max(x0 - lx, 0, lx - x1), Math.max(z0 - lz, 0, lz - z1)) < r; };
+  const hitsCircle = c => rectHits(o.rect, c), partsHitCircle = c => parts.some(r4 => rectHits(r4, c));
+  const partPolys = parts.map(([x0, x1, z0, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => toWorld(it, x, z)));
+  const partsOverlap = poly => partPolys.some(pp => polysOverlap(pp, poly));
   const trees = state.trees.filter(t => hitsCircle([t.u * S(), t.v * S(), t.r * S()]));
   if (trees.length) out.push(`Overlaps canopy of ${trees.map(t => t.name).join(', ')}.`);
-  const struct = [...context.filter(c => c.yard && polysOverlap(fp, rectPoly(c.rect).map(px2m))).map(c => c.name), ...domes.filter(d => hitsCircle([d.u * S(), d.v * S(), d.r * S()])).map(d => d.name)];
+  const struct = [...context.filter(c => c.yard && partsOverlap(rectPoly(c.rect).map(px2m))).map(c => c.name), ...domes.filter(d => partsHitCircle([d.u * S(), d.v * S(), d.r * S()])).map(d => d.name)];
   if (struct.length) out.push(`Overlaps existing ${struct.join(', ')}.`);
-  const others = items().filter(o => o.id !== it.id && itemObjects.has(o.id) && polysOverlap(fp, footprintOf(o)));
+  const others = items().filter(x => x.id !== it.id && itemObjects.has(x.id) && partsOverlap(footprintOf(x)));
   if (others.length) out.push(`Overlaps ${others.map(o => o.name).join(', ')}.`);
   return out;
 }
@@ -304,23 +316,11 @@ function buildCatalogue() {
   const el = $('#catalogue'); el.replaceChildren();
   let last = '';
   for (const [key, T] of Object.entries(types)) {
+    if (key.startsWith('parallels')) continue; // not offered in the backyard
     if (T.group !== last) { const g = document.createElement('div'); g.className = 'group'; g.textContent = T.group.toUpperCase(); el.append(g); last = T.group; }
     const btn = document.createElement('button'), b = document.createElement('b'), i = document.createElement('i');
     i.style.background = T.color; b.append(i, '＋ ' + T.label); btn.append(b); btn.title = T.note; btn.onclick = () => addItem(key); el.append(btn);
   }
-  // Always-visible PARALLELS version menu, as in the ASC planner.
-  const l = document.createElement('label'); l.className = 'version-menu'; l.textContent = 'PARALLELS version';
-  const sel = document.createElement('select'); sel.id = 'parallels-version';
-  for (const [value, text] of Object.entries(types.parallels.params.version.options)) sel.append(new Option(text, value));
-  sel.onchange = () => {
-    const pieces = items().filter(i => i.type === 'parallels');
-    if (!pieces.length) { addItem('parallels'); setVersion(items().at(-1), sel.value); return; }
-    // Applies to the selected PARALLELS, or to every PARALLELS in this option.
-    const sel1 = pieces.find(i => i.id === selectedId);
-    for (const it of sel1 ? [sel1] : pieces) setVersion(it, sel.value);
-  };
-  sel.value = types.parallels.params.version.value;
-  l.append(sel); el.querySelector('.group').after(l);
 }
 function syncVersionMenu() {
   const m = $('#parallels-version'); if (!m) return;
@@ -638,7 +638,7 @@ function setBoundaryEdit(on) {
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => setView(b.dataset.view));
 $('#fit').onclick = () => setView(view);
 $('#units').value = units;
-$('#units').onchange = e => { units = e.target.value; localStorage.setItem('site-display-units', units); refreshAll(); };
+$('#units').onchange = e => { units = e.target.value; store.set('site-display-units', units); refreshAll(); };
 for (const [id, g] of [['layer-context', 'context'], ['layer-trees', 'trees'], ['layer-canopy', 'canopy'], ['layer-boundary', 'boundary'], ['layer-grid', 'grid']]) $('#' + id).onchange = e => { groups[g].visible = e.target.checked; };
 $('#layer-satellite').onchange = () => { buildGround(); buildContext(); applySection(); };
 $('#layer-clearance').onchange = () => buildClearances();
@@ -668,7 +668,7 @@ $('#export').onclick = () => {
 };
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = async e => {
-  try { const v = migrate(JSON.parse(await e.target.files[0].text())); if (!validState(v)) throw Error(); state = { scale: v.scale, boundary: v.boundary, trees: v.trees, scenarios: v.scenarios, active: Math.min(v.active, v.scenarios.length - 1), southFacing: true, asc5x3: true }; selectedId = selectedTree = null; save(); refreshAll(); message('Layout imported.'); }
+  try { const v = migrate(JSON.parse(await e.target.files[0].text())); if (!validState(v)) throw Error(); state = { scale: v.scale, boundary: v.boundary, trees: v.trees, scenarios: v.scenarios, active: Math.min(v.active, v.scenarios.length - 1), southFacing: true, asc5x3: true, cloudMemory: true }; selectedId = selectedTree = null; save(); refreshAll(); message('Layout imported.'); }
   catch { message('Could not import: use a layout JSON exported from this planner.'); }
   e.target.value = '';
 };
@@ -705,9 +705,9 @@ function renderOnce() { renderer.render(scene, camera); }
 const snapLabel = document.createElement('label'); snapLabel.innerHTML = '<input type="checkbox" id="snap" checked>Snap moves to ½ ft / 0.25 m';
 $('#catalogue').after(snapLabel);
 buildCatalogue(); refreshAll(); setView('perspective');
-if (!items().length && state.scenarios.length === 1 && !localStorage.getItem(STORE + '-seeded')) {
-  // First visit: start Option A with the long PARALLELS wall so there is something to move.
-  localStorage.setItem(STORE + '-seeded', '1'); addItem('parallels'); Object.assign(items()[0], { u: 545, v: 255 }); selectedId = null; save(); buildItems();
+if (!items().length && state.scenarios.length === 1 && !store.get(STORE + '-seeded')) {
+  // First visit: start Option A with Cloud Memory so there is something to move.
+  store.set(STORE + '-seeded', '1'); addItem('cloud-memory'); Object.assign(items()[0], { u: 521, v: 258, name: 'Cloud Memory' }); selectedId = null; save(); buildItems();
 }
 
 const tmpV = new THREE.Vector3();
