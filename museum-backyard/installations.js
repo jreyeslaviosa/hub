@@ -22,6 +22,19 @@ export const types = {
     },
     build: (p, ctx) => buildParallels(parallels[p.version] || parallels.wide, p, ctx)
   },
+  'cloud-memory': {
+    label: 'Cloud Memory', short: 'Cloud Memory', group: 'Artwork', color: '#1f6fb2',
+    note: 'YAM / Guillaume Marmin rider (Ignite 2027): ~8 m aluminium-fabric cloud on 4 anchor points, 4 truss totems on ballast bases, projection cabin (window ≤ 2.5 m, 15K laser projector), 2 × 16 A, max 1.2 kW.',
+    params: {
+      w: { label: 'Totem spacing east–west', value: 14, min: 8, max: 30, length: true },
+      d: { label: 'Totem spacing north–south', value: 19.4, min: 8, max: 40, length: true },
+      totem: { label: 'Totem height', value: 8.5, min: 5, max: 12, length: true },
+      under: { label: 'Cloud underside height', value: 5, min: 3, max: 10, length: true },
+      length: { label: 'Cloud length', value: 8, min: 3, max: 15, length: true },
+      cabin: { label: 'Show projection cabin', value: true, bool: true }
+    },
+    build: buildCloudMemory
+  },
   sculpture: {
     label: 'Fragmented-face sculpture', short: 'Sculpture', group: 'Artwork', color: '#c18b30',
     note: 'Planning proxy of the ASC sculpture, about 4.4 m / 14.4 ft tall. Width and depth scale with height.',
@@ -169,4 +182,37 @@ function buildPerson() {
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(.19, .95, 4, 12), m); body.position.y = .19 + .95 / 2 + .05; body.castShadow = true; g.add(body);
   const head = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12), m); head.position.y = 1.63; head.castShadow = true; g.add(head);
   return { group: g, rect: [-.25, .25, -.18, .18], height: 1.75 };
+}
+
+function buildCloudMemory(p) {
+  const g = new THREE.Group(), truss = std('#9aa3ab', { metalness: .6, roughness: .35 }), ballast = std('#4b4f54');
+  const hw = p.w / 2, hd = p.d / 2, L = p.length, Wc = L * .42, Hc = L * .2, cy = p.under + Hc / 2;
+  // Truss totems: 0.3 m square lattice suggested by four chords and rungs.
+  for (const [x, z] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]) {
+    box(g, 1.5, .4, 1.5, x, .2, z, ballast);
+    for (const [dx, dz] of [[-.13, -.13], [.13, -.13], [.13, .13], [-.13, .13]]) box(g, .04, p.totem, .04, x + dx, .4 + p.totem / 2, z + dz, truss);
+    for (let y = .9; y < p.totem; y += .6) { box(g, .3, .025, .025, x, .4 + y, z - .13, truss); box(g, .3, .025, .025, x, .4 + y, z + .13, truss); }
+    box(g, .4, .1, .4, x, .4 + p.totem, z, truss);
+  }
+  // Cloud: lumpy fabric volume.
+  const geo = new THREE.IcosahedronGeometry(1, 4), pos = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = 1 + .16 * Math.sin(v.x * 7 + v.y * 3) * Math.cos(v.z * 5) + .1 * Math.sin(v.y * 11 + v.z * 4);
+    v.multiplyScalar(n); if (v.y < 0) v.y *= .55; pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  const cloud = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#f2f5f8', roughness: .55, metalness: .25, transparent: true, opacity: .93 }));
+  cloud.scale.set(Wc / 2, Hc / 2, L / 2); cloud.position.y = cy; cloud.castShadow = true; g.add(cloud);
+  // Suspension cables from each totem head to the cloud's quarter points.
+  for (const [x, z] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]) line(g, [[x, .45 + p.totem, z], [Math.sign(x) * Wc * .3, cy + Hc * .35, Math.sign(z) * L * .38]], '#5b6670', .9);
+  let maxZ = hd + .75, minX = -hw - .75;
+  const parts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => [x - .75, x + .75, z - .75, z + .75]);
+  if (p.cabin) {
+    const cx = -4, cz = hd + 3;
+    box(g, 2, 2.4, 2, cx, 1.2, cz, std('#1d2733'));
+    box(g, .9, .5, .02, cx + .4, 2.0, cz - 1.01, std('#7fb3e0', { emissive: '#1f6fb2', emissiveIntensity: .4 }));
+    maxZ = Math.max(maxZ, cz + 1); minX = Math.min(minX, cx - 1); parts.push([cx - 1, cx + 1, cz - 1, cz + 1]);
+  }
+  return { group: g, rect: [minX, hw + .75, -hd - .75, maxZ], parts, height: p.totem + .5 };
 }
