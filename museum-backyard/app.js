@@ -26,7 +26,9 @@ function freshState() {
   };
 }
 let state = freshState();
-let units = localStorage.getItem('site-display-units') || 'imperial';
+// Storage can be missing or throw (private modes, sandboxed frames): never let that stop the page.
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
+let units = store.get('site-display-units') || 'imperial';
 let selectedId = null, selectedTree = null, measuring = false, editingBoundary = false, pending = null, view = 'perspective';
 
 function validState(v) {
@@ -647,7 +649,7 @@ function setBoundaryEdit(on) {
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => setView(b.dataset.view));
 $('#fit').onclick = () => setView(view);
 $('#units').value = units;
-$('#units').onchange = e => { units = e.target.value; localStorage.setItem('site-display-units', units); refreshAll(); };
+$('#units').onchange = e => { units = e.target.value; store.set('site-display-units', units); refreshAll(); };
 for (const [id, g] of [['layer-context', 'context'], ['layer-trees', 'trees'], ['layer-canopy', 'canopy'], ['layer-boundary', 'boundary'], ['layer-grid', 'grid']]) $('#' + id).onchange = e => { groups[g].visible = e.target.checked; };
 $('#layer-satellite').onchange = () => { buildGround(); buildContext(); applySection(); };
 $('#layer-clearance').onchange = () => buildClearances();
@@ -714,9 +716,9 @@ function renderOnce() { renderer.render(scene, camera); }
 const snapLabel = document.createElement('label'); snapLabel.innerHTML = '<input type="checkbox" id="snap" checked>Snap moves to ½ ft / 0.25 m';
 $('#catalogue').after(snapLabel);
 buildCatalogue(); refreshAll(); setView('perspective');
-if (!items().length && state.scenarios.length === 1 && !localStorage.getItem(STORE + '-seeded')) {
+if (!items().length && state.scenarios.length === 1 && !store.get(STORE + '-seeded')) {
   // First visit: start Option A with the long PARALLELS wall so there is something to move.
-  localStorage.setItem(STORE + '-seeded', '1'); addItem('cloud-memory'); Object.assign(items()[0], { u: 521, v: 258, name: 'Cloud Memory' }); selectedId = null; save(); buildItems();
+  store.set(STORE + '-seeded', '1'); addItem('cloud-memory'); Object.assign(items()[0], { u: 521, v: 258, name: 'Cloud Memory' }); selectedId = null; save(); buildItems();
 }
 
 const tmpV = new THREE.Vector3();
