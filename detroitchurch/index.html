@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Detroit Church · 3D Mapping Preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;color-scheme:dark;background:#0b0c10;color:#fff;font:14px/1.4 Geist,system-ui,sans-serif;overflow:hidden}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+button,summary,label.b{font:inherit;color:#c9ccd3;background:none;border:0;padding:0;min-height:44px;display:inline-flex;align-items:center;cursor:pointer;white-space:nowrap;text-shadow:0 0 6px #000,0 0 2px #000}
+button:hover,summary:hover,label.b:hover,[aria-pressed=true],details[open]>summary,label.b.on{color:#fff}
+[aria-pressed=true],label.b.on{text-decoration:underline;text-underline-offset:6px}
+summary{list-style:none}summary::-webkit-details-marker{display:none}
+:focus-visible,label.b:focus-within{outline:1px solid #fff;outline-offset:3px}
+canvas:focus-visible{outline:0}
+#views{position:fixed;top:0;left:0;right:0;padding:6px 20px 26px;pointer-events:none;background:linear-gradient(#0b0c10e6 40%,#0b0c1000);display:flex;flex-wrap:wrap;gap:0 20px}
+#views button{pointer-events:auto}
+#tools{position:fixed;bottom:6px;right:20px;display:flex;gap:20px}
+#msg{position:fixed;left:20px;bottom:18px;max-width:calc(100% - 200px);margin:0;color:#c9ccd3;pointer-events:none;text-shadow:0 0 6px #000,0 0 2px #000}
+.panel{position:absolute;right:0;bottom:48px;width:min(290px,calc(100vw - 40px));max-height:calc(100vh - 160px);overflow-y:auto;background:#0b0c10f5;border:1px solid #33363f;border-radius:6px;padding:8px 16px}
+.panel label,.panel button{display:flex;width:100%;justify-content:space-between;align-items:center;min-height:44px;gap:10px;text-shadow:none}
+.panel label.b.on::after{content:"loaded";font-size:13px;color:#c9ccd3}
+.panel hr{border:0;border-top:1px solid #33363f;margin:4px 0}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=number],select{font:inherit;font-size:16px;color:#fff;background:#0b0c10;border:0;border-bottom:1px solid #565a66;height:32px;width:72px;text-align:right}
+select{width:auto}input[type=checkbox]{width:18px;height:18px;accent-color:#fff}
+output{display:block;color:#c9ccd3;padding:8px 0;font-size:13px}output.bad{color:#ffb39a}
+.off #views,.off #tools,.off #msg{visibility:hidden}
+[hidden]{display:none!important}
+</style></head><body>
+<h1>Detroit Church · 3D Mapping Preview</h1>
+<canvas id="c" aria-label="3D view of the church with the map on its walls and ceiling" tabindex="0"></canvas>
+<nav id="views" aria-label="Views"></nav>
+<p id="msg" role="status">Loading</p>
+<div id="tools">
+<button id="play" hidden>Pause</button><button id="restart" hidden>Restart</button>
+<details name="p"><summary>Load</summary><div class="panel">
+<label class="b">Left wall<input type="file" id="f-left" accept="image/*,video/*"></label>
+<label class="b">Right wall<input type="file" id="f-right" accept="image/*,video/*"></label>
+<label class="b">Ceiling<input type="file" id="f-ceiling" accept="image/*,video/*"></label>
+<label class="b">Altar<input type="file" id="f-altar" accept="image/*,video/*"></label>
+<label class="b">Full map<input type="file" id="f-map" accept="image/*,video/*"></label>
+<hr><label>Fit <select id="fit"><option value="fill">Fill and crop</option><option value="stretch">Stretch</option></select></label>
+<button id="turn" hidden>Turn ceiling 90°</button><button id="reset" hidden>Remove all</button></div></details>
+<details name="p"><summary>Settings</summary><div class="panel">
+<label>Windows <input type="checkbox" id="win"></label>
+<label>Projection length, m <input type="number" id="plen" value="19.3" min="4" max="22.2" step="0.1"></label>
+<hr><label>Altar lens, throw ratio <input type="number" id="tr" value="0.47" min="0.2" max="5" step="0.01"></label>
+<label>Lens height, m <input type="number" id="lh" value="0.5" min="0.3" max="12" step="0.1"></label>
+<label>Scrim forward, m <input type="number" id="sf" value="0" min="0" max="5" step="0.1"></label>
+<output id="throw"></output></div></details>
+</div>
+
+<script src="three.min.js"></script>
+<script src="church.js"></script>
+<script>
+{
+const MAP='map.png';           // unfolded map, 3600 x 4160: right wall, ceiling, left wall; altar at the right
+const ALTAR='altar.png';         // altar scrim, one projector in portrait, 1200 x 1920
+// triangles from the church OBJ, in metres: x right when facing the altar, y up, z toward the entrance (CHURCH, in church.js)
+const PW=3600,PH=4160,CEIL0=1200,CEIL1=2960;
+const $=i=>document.getElementById(i),msg=$('msg');
+const HELP=matchMedia('(pointer:coarse)').matches?'Drag to look, pinch to move':'Drag to look, scroll to move, H hides the controls';
+let ren;
+try{ren=new THREE.WebGLRenderer({canvas:$('c'),antialias:true})}catch(e){msg.textContent='This browser could not start 3D graphics. Try another browser.'}
+if(ren){
+const scene=new THREE.Scene();scene.background=new THREE.Color('#0b0c10').convertSRGBToLinear();
+const cam=new THREE.PerspectiveCamera(65,1,.05,300);
+ren.outputEncoding=THREE.sRGBEncoding;
+const flat=c=>new THREE.MeshBasicMaterial({color:new THREE.Color(c).convertSRGBToLinear()});
+// one material per surface; which picture it shows, and how it is placed, is set in compose()
+const MAT={left:new THREE.MeshBasicMaterial(),ceiling:new THREE.MeshBasicMaterial(),right:new THREE.MeshBasicMaterial()};
+const M={floor:flat('#24262c'),front:flat('#15161a'),metal:flat('#5a5e6a'),lens:flat('#dfe9ff'),col:flat('#1b1d22'),colSide:flat('#101115')};
+let room=new THREE.Group(),D={};
+// scrim: the image glows but stays see-through, with a fine weave; light and beam are additive
+const scrimMat=MAT.altar=new THREE.MeshBasicMaterial({transparent:true,opacity:.86,side:THREE.DoubleSide,depthWrite:false});
+const paint=(w,h,fn)=>{const k=document.createElement('canvas');k.width=w;k.height=h;fn(k.getContext('2d'));return new THREE.CanvasTexture(k)};
+const weave=paint(16,16,g=>{g.fillStyle='rgba(0,0,0,.5)';g.fillRect(0,0,16,3);g.fillRect(0,0,3,16)});weave.wrapS=weave.wrapT=THREE.RepeatWrapping;weave.anisotropy=8;
+const weaveMat=new THREE.MeshBasicMaterial({map:weave,transparent:true,opacity:.35,side:THREE.DoubleSide,depthWrite:false});
+const glowTex=paint(128,128,g=>{const r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.25,'rgba(190,215,255,.35)');r.addColorStop(1,'rgba(120,160,255,0)');g.fillStyle=r;g.fillRect(0,0,128,128)});
+const add=(o,extra)=>new THREE.MeshBasicMaterial({color:new THREE.Color('#7fa4ff').convertSRGBToLinear(),transparent:true,opacity:o,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,...extra});
+const beamMat=add(.05),spillMat=add(.3,{map:glowTex}),hotMat=add(.4,{map:glowTex}),haloMat=add(.32,{map:glowTex,side:THREE.FrontSide}),rayMat=new THREE.LineBasicMaterial({color:'#8fb0ff',transparent:true,opacity:.45});
+// where each picture goes, in px of the unfolded map (the altar has its own): name, x, y, width, height, quarter turns
+const SLOT={left:['Left wall',0,CEIL1,3600,1200,0],ceiling:['Ceiling',0,CEIL0,3600,1760,0],right:['Right wall',0,0,3600,1200,2],map:['Full map',0,0,PW,PH,0],altar:['Altar',0,0,1200,1920,0]};
+const base={},mine={},place={};let turn=0,playing=true;       // base: test patterns, mine: the viewer's files as {el,tex,w,h,video,url}
+for(const k of['left','ceiling','right','altar'])place[k]=new THREE.Matrix3();
+// matrix from the surface's own uv to the picture's uv, so a video is never redrawn, only sampled
+function fit(m,[,x,y,w,h,q0],q,W,H,mode){
+  q=(q+q0)%4;const odd=q%2,bw=odd?h:w,bh=odd?w:h,c=[1,0,-1,0][q],n=[0,1,0,-1][q];
+  let dw=bw,dh=bh;if(mode==='fill'){const k=Math.max(bw/m.w,bh/m.h);dw=m.w*k;dh=m.h*k}
+  const ox=-x-w/2,oy=H-y-h/2;                                // px from the slot's centre: X=u*W+ox, Y=-v*H+oy
+  return[c*W/dw,-n*H/dw,(c*ox+n*oy)/dw+.5, n*W/dh,c*H/dh,(n*ox-c*oy)/dh+.5, 0,0,1];
+}
+function compose(){
+  for(const k of['left','ceiling','right','altar']){
+    const own=mine[k],m=own||(k==='altar'?base.altar:mine.map||base.map);if(!m)continue;
+    const alt=k==='altar',user=own||(!alt&&mine.map);
+    place[k].set(...fit(m,own||alt?SLOT[k]:SLOT.map,own&&k==='ceiling'?turn:0,alt?1200:PW,alt?1920:PH,user?$('fit').value:'stretch'));
+    if(MAT[k].map!==m.tex){MAT[k].map=m.tex;MAT[k].needsUpdate=true}
+  }
+  const n=vids().length;
+  for(const k in SLOT)$('f-'+k).parentElement.classList.toggle('on',!!mine[k]);
+  $('turn').hidden=!mine.ceiling;$('reset').hidden=!Object.keys(mine).length;
+  $('play').hidden=$('restart').hidden=!n;$('play').textContent=playing?'Pause':'Play';draw();
+}
+const vids=()=>Object.values(mine).filter(m=>m.video);
+const setup=(t)=>{t.encoding=THREE.sRGBEncoding;t.matrixAutoUpdate=false;t.anisotropy=ren.capabilities.getMaxAnisotropy();return t};
+const open=(src,ok,bad)=>{const im=new Image();im.onload=()=>{const t=setup(new THREE.Texture(im));t.needsUpdate=true;ok({el:im,tex:t,w:im.naturalWidth,h:im.naturalHeight})};im.onerror=bad;im.src=src};
+const openVideo=(src,ok,bad)=>{
+  const v=document.createElement('video');v.muted=true;v.loop=true;v.playsInline=true;v.preload='auto';let done=false;
+  v.onloadeddata=()=>{if(done)return;done=true;if(!v.videoWidth)return bad();ok({el:v,tex:setup(new THREE.VideoTexture(v)),w:v.videoWidth,h:v.videoHeight,video:true})};
+  v.onerror=()=>{if(!done){done=true;bad()}};v.src=src;v.load();
+};
+const drop=k=>{const m=mine[k];if(!m)return;delete mine[k];if(m.video){m.el.pause();m.el.removeAttribute('src');m.el.load()}m.tex.dispose();URL.revokeObjectURL(m.url)};
+const sync=()=>{for(const m of vids()){m.el.currentTime=0;if(playing)m.el.play().catch(()=>{})}};
+const box=(w,h,d,x,y,z,mat)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);b.position.set(x,y,z);room.add(b)};
+// measured from the OBJ
+const H=6.426,HW=6.357,ZA=-12.342,ZB=9.94,NICHE=3.08,VC=6.377,VR=(VC*VC+1.318*1.318)/(2*1.318),OW=2.51,OS=5.81,OT=7;
+D={W:2*HW,H,L:ZB-ZA};
+const wallClip=new THREE.Plane(new THREE.Vector3(0,0,-1),0),restClip=new THREE.Plane(new THREE.Vector3(0,0,1),0);
+ren.localClippingEnabled=true;for(const k of['left','ceiling','right'])MAT[k].clippingPlanes=[wallClip];
+const shade=(side,clip)=>new THREE.MeshBasicMaterial({vertexColors:true,side,clippingPlanes:clip||[]});
+const shellMat=shade(THREE.FrontSide),solidMat=shade(THREE.DoubleSide),restMat=shade(THREE.FrontSide,[restClip]),winMat=shade(THREE.DoubleSide);
+// flat grey per triangle from its direction, so the unlit parts keep their shape
+function grey(a){const c=[];for(let i=0;i<a.length;i+=9){
+  const u=[a[i+3]-a[i],a[i+4]-a[i+1],a[i+5]-a[i+2]],w=[a[i+6]-a[i],a[i+7]-a[i+1],a[i+8]-a[i+2]];
+  const n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...n)||1;
+  const g=.007+.012*Math.abs(n[1]/l)+.009*Math.abs(n[2]/l)+.004*(n[0]/l);for(let k=0;k<3;k++)c.push(g,g,g*1.15)}return c}
+const attr=(g,n,v,k)=>g.setAttribute(n,new THREE.Float32BufferAttribute(v,k));
+function solid(a,mat){const g=new THREE.BufferGeometry();attr(g,'position',a,3);attr(g,'color',grey(a),3);room.add(new THREE.Mesh(g,mat))}
+function build(){
+  const v=i=>Math.min(+$(i).max,Math.max(+$(i).min,parseFloat($(i).value)||(+$(i).min===0?0:+$(i).defaultValue)));
+  const P=v('plen'),G=CHURCH.G;
+  room.traverse(o=>o.geometry&&o.geometry.dispose());scene.remove(room);room=new THREE.Group();scene.add(room);
+  wallClip.constant=ZA+P;restClip.constant=-(ZA+P);
+  for(const k of['left','right','ceiling']){
+    const a=G[k],uv=[];
+    for(let i=0;i<a.length;i+=3){
+      const X=PW*(1-(a[i+2]-ZA)/P),d=(H-a[i+1])/H*1200;
+      const Y=k==='left'?CEIL1+d:k==='right'?1200-d:CEIL0+(CEIL1-CEIL0)*(.5-Math.asin(Math.max(-1,Math.min(1,a[i]/VR)))/(2*Math.asin(VC/VR)));
+      uv.push(X/PW,1-Y/PH);
+    }
+    const g=new THREE.BufferGeometry();attr(g,'position',a,3);attr(g,'uv',uv,2);
+    const m=new THREE.Mesh(g,MAT[k]);m.onBeforeRender=()=>MAT[k].map&&MAT[k].map.matrix.copy(place[k]);room.add(m);solid(a,restMat);
+  }
+  solid(G.shell,shellMat);solid(G.solid,solidMat);if($('win').checked)solid(G.windows,winMat);
+  // scrim in the altar arch, one portrait projector behind it
+  const Z=ZA+v('sf')+.05,iw=2*OW,ih=iw*1.6,rise=OT-OS,ar=(OW*OW+rise*rise)/(2*rise),an=Math.asin(OW/ar);
+  const a=new THREE.Shape();a.moveTo(-OW,0);a.lineTo(OW,0);a.lineTo(OW,OS);a.absarc(0,OT-ar,ar,Math.PI/2-an,Math.PI/2+an,false);a.lineTo(-OW,0);
+  for(const[mat,off,su,sv]of[[scrimMat,0,1/iw,1/ih],[weaveMat,-.005,20,20]]){
+    const g=new THREE.ShapeGeometry(a,32),p=g.attributes.position,u=g.attributes.uv;
+    for(let i=0;i<p.count;i++)u.setXY(i,p.getX(i)*su+(mat===scrimMat?.5:0),p.getY(i)*sv);
+    const m=new THREE.Mesh(g,mat);m.position.z=Z-off;if(mat===scrimMat)m.onBeforeRender=()=>mat.map&&mat.map.matrix.copy(place.altar);m.renderOrder=mat===scrimMat?3:4;room.add(m);
+  }
+  // throw ratio = distance / image width; in portrait the projector's width is the tall side of the image
+  const td=v('tr')*ih,pz=Z-td,py=v('lh'),sh=(ih/2-py)/ih*100,space=NICHE+v('sf'),over=td-space;
+  $('throw').textContent=`Lens needs ${td.toFixed(2)} m, there is ${space.toFixed(2)} m to the back of the niche: ${over>0?over.toFixed(2)+' m too short':(-over).toFixed(2)+' m left for the projector body'}. Lens shift ${Math.abs(sh).toFixed(0)}% ${sh<0?'down':'up'}.`;
+  $('throw').classList.toggle('bad',over>-.5);
+  box(.24,.56,.6,0,py,pz-.32,M.metal);box(.1,Math.max(.02,py-.28),.1,0,Math.max(.02,py-.28)/2,pz-.32,M.colSide);box(.13,.13,.05,0,py,pz,M.lens);
+  const E=[[-iw/2,0],[iw/2,0],[iw/2,ih],[-iw/2,ih]],bp=[],rl=[];
+  E.forEach(([x,yy],i)=>{const n=E[(i+1)%4];bp.push(0,py,pz,x,yy,Z-.02,n[0],n[1],Z-.02);rl.push(0,py,pz,x,yy,Z-.02,x,yy,Z-.02,n[0],n[1],Z-.02)});
+  const geo=v=>{const g=new THREE.BufferGeometry();attr(g,'position',v,3);return g};
+  room.add(new THREE.Mesh(geo(bp),beamMat),new THREE.LineSegments(geo(rl),rayMat));
+  const hot=new THREE.Mesh(new THREE.PlaneGeometry(1.8,1.8),hotMat);hot.position.set(0,py,pz+.04);hot.renderOrder=5;room.add(hot);
+  const halo=new THREE.Mesh(new THREE.PlaneGeometry(OW*4.4,OT*1.8),haloMat);halo.position.set(0,OT*.5,Z+.1);halo.renderOrder=6;room.add(halo);
+  const sp=new THREE.Mesh(new THREE.PlaneGeometry(OW*4,9),spillMat);sp.rotation.x=-Math.PI/2;sp.position.set(0,.015,Z+3);sp.renderOrder=2;room.add(sp);
+  draw();
+}
+// views: first person inside, orbit outside
+const VIEWS=[['entrance','Entrance'],['left-wall','Left'],['right-wall','Right'],['ceiling','Ceiling'],['altar','Altar'],['behind-altar','Behind altar'],['outside','Outside']];
+let orbit=false,cz=0,cur='entrance',yaw=0,pit=0,pos=new THREE.Vector3(),dist=10;
+$('views').innerHTML=VIEWS.map(([k,t])=>`<button data-v="${k}">${t}</button>`).join('');
+function view(k){
+  cur=VIEWS.some(v=>v[0]===k)?k:'entrance';
+  document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===cur));
+  if(cur==='entrance'){pos.set(0,1.7,ZB-.6);yaw=0;pit=.14}
+  if(cur==='ceiling'){pos.set(0,.6,3);yaw=0;pit=.95}
+  if(cur==='left-wall'){pos.set(HW*.85,H*.45,ZA+9.6);yaw=Math.PI/2;pit=.05}
+  if(cur==='right-wall'){pos.set(-HW*.85,H*.45,ZA+9.6);yaw=-Math.PI/2;pit=.05}
+  if(cur==='altar'){pos.set(0,1.7,ZA+9);yaw=0;pit=.2}
+  orbit=cur==='outside'||cur==='behind-altar';
+  if(cur==='behind-altar'){yaw=2.45;pit=.25;dist=10;cz=ZA-1.5}
+  if(cur==='outside'){cz=-1;yaw=1.05;pit=.5;dist=20}
+  draw();
+}
+let q=0;function draw(){if(!q)q=requestAnimationFrame(()=>{q=0;
+  const b=$('c').parentElement,w=b.clientWidth,h=b.clientHeight;if(!w||!h)return;
+  ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.setSize(w,h,false);cam.aspect=w/h;
+  cam.fov=Math.min(95,2*Math.atan(Math.tan(.567)*Math.max(1,1.15/cam.aspect))*180/Math.PI);cam.updateProjectionMatrix();
+  if(orbit){const y=D.H/2;cam.position.set(dist*Math.sin(yaw)*Math.cos(pit),y+dist*Math.sin(pit),cz+dist*Math.cos(yaw)*Math.cos(pit));cam.lookAt(0,y,cz)}
+  else{cam.position.copy(pos);cam.rotation.set(pit,yaw,0,'YXZ')}
+  ren.render(scene,cam);if(playing&&vids().length)draw()})}
+function move(f,s){
+  if(orbit){dist=Math.min(150,Math.max(3,dist-f*2));if(s)yaw+=s*.2;return draw()}
+  pos.x+=-Math.sin(yaw)*f+Math.cos(yaw)*s;pos.z+=-Math.cos(yaw)*f-Math.sin(yaw)*s;
+  pos.x=Math.max(-D.W/2+.5,Math.min(D.W/2-.5,pos.x));pos.z=Math.max(ZA+.5,Math.min(13.4,pos.z));draw();
+}
+const pts=new Map(),c=$('c');let pinch=0;
+c.addEventListener('pointerdown',e=>{if(msg.textContent===HELP)msg.textContent='';document.querySelectorAll('details[open]').forEach(d=>d.open=false);pts.set(e.pointerId,[e.clientX,e.clientY]);c.setPointerCapture(e.pointerId);pinch=0});
+c.addEventListener('pointermove',e=>{const o=pts.get(e.pointerId);if(!o)return;
+  const dx=e.clientX-o[0],dy=e.clientY-o[1];pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2){const[a,b]=[...pts.values()],n=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)move((n-pinch)*.03,0);pinch=n;return}
+  if(orbit){yaw-=dx*.006;pit=Math.max(-1.2,Math.min(1.5,pit+dy*.006))}
+  else{yaw+=dx*.004;pit=Math.max(-1.5,Math.min(1.5,pit+dy*.004))}draw()});
+for(const n of['pointerup','pointercancel'])c.addEventListener(n,e=>{pts.delete(e.pointerId);pinch=0});
+c.addEventListener('wheel',e=>{e.preventDefault();move(-Math.sign(e.deltaY)*Math.min(1,Math.abs(e.deltaY)/100),0)},{passive:false});
+addEventListener('keydown',e=>{if(e.target.matches('input,select'))return;if(e.key==='h'&&!e.metaKey&&!e.ctrlKey){document.body.classList.toggle('off');return}if(e.key==='Escape')document.querySelectorAll('details[open]').forEach(d=>{d.open=false;d.firstElementChild.focus()});const k={ArrowUp:[.4,0],w:[.4,0],ArrowDown:[-.4,0],s:[-.4,0],ArrowLeft:[0,-.4],a:[0,-.4],ArrowRight:[0,.4],d:[0,.4]}[e.key];if(k&&!e.metaKey&&!e.ctrlKey){e.preventDefault();move(...k)}});
+$('views').addEventListener('click',e=>{const k=e.target.dataset.v;if(!k)return;if(location.hash!=='#'+k)location.hash=k;view(k)});
+addEventListener('hashchange',()=>{const k=location.hash.slice(1);if(k!==cur)view(k)});
+for(const i of['plen','tr','lh','sf','win'])$(i).addEventListener('input',build);
+for(const k in SLOT)$('f-'+k).addEventListener('change',e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;const u=URL.createObjectURL(f),[n,,,w,h]=SLOT[k];
+  const isVideo=f.type.startsWith('video/')||/\.(mp4|m4v|mov|webm)$/i.test(f.name);msg.textContent='Opening '+f.name;
+  (isVideo?openVideo:open)(u,m=>{
+    drop(k);m.url=u;mine[k]=m;if(k==='ceiling')turn=0;if(m.video)playing=true;
+    compose();if(m.video)for(const o of vids())o.el.play().catch(()=>{});if(m.video)sync();
+    view({left:'left-wall',right:'right-wall',ceiling:'ceiling',altar:'altar',map:'entrance'}[k]);
+    msg.textContent=n+': '+f.name+(Math.abs(m.w/m.h/(w/h)-1)<.02?'':'. Best size is '+w+' x '+h+'.')},
+  ()=>{URL.revokeObjectURL(u);msg.textContent=f.name+' could not be opened. '+(isVideo?'Try an MP4 with H.264.':'Try a JPG or PNG.')});
+});
+$('fit').addEventListener('input',compose);
+$('turn').addEventListener('click',()=>{turn=(turn+1)%4;compose()});
+$('play').addEventListener('click',()=>{playing=!playing;for(const m of vids())playing?m.el.play().catch(()=>{}):m.el.pause();compose()});
+$('restart').addEventListener('click',()=>{playing=true;sync();compose()});
+$('reset').addEventListener('click',()=>{for(const k in SLOT)drop(k);turn=0;compose();msg.textContent='Test map'});
+const ro=new ResizeObserver(draw);ro.observe(c.parentElement);
+cur=location.hash.slice(1);build();view(cur);
+open(MAP,m=>{base.map=m;compose();msg.textContent=HELP},()=>msg.textContent='The map could not be loaded.');
+open(ALTAR,m=>{base.altar=m;compose()},()=>{});
+}
+}
+</script>
+</body></html>
