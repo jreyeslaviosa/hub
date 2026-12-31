@@ -17,15 +17,17 @@ canvas:focus-visible{outline:0}
 #views{position:fixed;top:0;left:0;right:0;padding:6px 20px 26px;pointer-events:none;background:linear-gradient(#0b0c10e6 40%,#0b0c1000);display:flex;flex-wrap:wrap;gap:0 20px}
 #views button{pointer-events:auto}
 #tools{position:fixed;bottom:6px;right:20px;display:flex;gap:20px}
-#msg{position:fixed;left:20px;bottom:18px;max-width:calc(100% - 200px);margin:0;color:#c9ccd3;pointer-events:none;text-shadow:0 0 6px #000,0 0 2px #000}
+#msg{position:fixed;left:20px;bottom:18px;max-width:calc(100% - 350px);margin:0;color:#c9ccd3;pointer-events:none;text-shadow:0 0 6px #000,0 0 2px #000}
 .panel{position:absolute;right:0;bottom:48px;width:min(290px,calc(100vw - 40px));max-height:calc(100vh - 160px);overflow-y:auto;background:#0b0c10f5;border:1px solid #33363f;border-radius:6px;padding:8px 16px}
 .panel label,.panel button{display:flex;width:100%;justify-content:space-between;align-items:center;min-height:44px;gap:10px;text-shadow:none}
 .panel label.b.on::after{content:"loaded";font-size:13px;color:#c9ccd3}
+.panel a{display:flex;justify-content:space-between;align-items:center;min-height:44px;color:#c9ccd3;text-decoration:none}.panel a:hover{color:#fff}.panel a span{font-size:13px}
 .panel hr{border:0;border-top:1px solid #33363f;margin:4px 0}
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 input[type=number],select{font:inherit;font-size:16px;color:#fff;background:#0b0c10;border:0;border-bottom:1px solid #565a66;height:32px;width:72px;text-align:right}
 select{width:auto}input[type=checkbox]{width:18px;height:18px;accent-color:#fff}
 output{display:block;color:#c9ccd3;padding:8px 0;font-size:13px}output.bad{color:#ffb39a}
+@media(max-width:700px){#msg{bottom:50px;max-width:calc(100% - 40px)}}
 .off #views,.off #tools,.off #msg{visibility:hidden}
 [hidden]{display:none!important}
 </style></head><body>
@@ -43,6 +45,10 @@ output{display:block;color:#c9ccd3;padding:8px 0;font-size:13px}output.bad{color
 <label class="b">Full map<input type="file" id="f-map" accept="image/*,video/*"></label>
 <hr><label>Fit <select id="fit"><option value="fill">Fill and crop</option><option value="stretch">Stretch</option></select></label>
 <button id="turn" hidden>Turn ceiling 90°</button><button id="reset" hidden>Remove all</button></div></details>
+<details name="p"><summary>Download</summary><div class="panel">
+<a id="d-map" download="church-map-3600x4160.png">Walls and ceiling <span>PNG</span></a>
+<a id="d-altar" download="church-altar-1200x1920.png">Altar <span>PNG</span></a>
+<a id="d-all" download="church-mapping-layout.zip">All projectors <span>ZIP</span></a></div></details>
 <details name="p"><summary>Settings</summary><div class="panel">
 <label>Windows <input type="checkbox" id="win"></label>
 <label>Projection length, m <input type="number" id="plen" value="19.3" min="4" max="22.2" step="0.1"></label>
@@ -59,6 +65,7 @@ output{display:block;color:#c9ccd3;padding:8px 0;font-size:13px}output.bad{color
 const MAP='map.png';           // unfolded map, 3600 x 4160: right wall, ceiling, left wall; altar at the right
 const ALTAR='altar.png';         // altar scrim, one projector in portrait, 1200 x 1920
 // triangles from the church OBJ, in metres: x right when facing the altar, y up, z toward the entrance (CHURCH, in church.js)
+const ZIP='mapping-layout.zip';             // the whole layout: map, altar, one 1920 x 1200 picture per projector, slice table
 const PW=3600,PH=4160,CEIL0=1200,CEIL1=2960;
 const $=i=>document.getElementById(i),msg=$('msg');
 const HELP=matchMedia('(pointer:coarse)').matches?'Drag to look, pinch to move':'Drag to look, scroll to move, H hides the controls';
@@ -219,6 +226,7 @@ for(const k in SLOT)$('f-'+k).addEventListener('change',e=>{
     msg.textContent=n+': '+f.name+(Math.abs(m.w/m.h/(w/h)-1)<.02?'':'. Best size is '+w+' x '+h+'.')},
   ()=>{URL.revokeObjectURL(u);msg.textContent=f.name+' could not be opened. '+(isVideo?'Try an MP4 with H.264.':'Try a JPG or PNG.')});
 });
+for(const[k,u]of[['map',MAP],['altar',ALTAR],['all',ZIP]])$('d-'+k).href=u;
 $('fit').addEventListener('input',compose);
 $('turn').addEventListener('click',()=>{turn=(turn+1)%4;compose()});
 $('play').addEventListener('click',()=>{playing=!playing;for(const m of vids())playing?m.el.play().catch(()=>{}):m.el.pause();compose()});
